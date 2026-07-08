@@ -1,0 +1,208 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String
+  email        String   @unique
+  passwordHash String   @map("password_hash")
+  avatarUrl      String?  @map("avatar_url")
+  role           String   @default("user")   // "user" | "admin"
+  loginAttempts  Int      @default(0)        @map("login_attempts")
+  lockedUntil    DateTime?                   @map("locked_until")
+  createdAt      DateTime @default(now())    @map("created_at")
+  updatedAt      DateTime @updatedAt         @map("updated_at")
+
+  allergens          UserAllergen[]
+  scanHistory        ScanHistory[]
+  submittedProducts  ProductSubmission[] @relation("SubmittedBy")
+  reviewedProducts   ProductSubmission[] @relation("ReviewedBy")
+  notifications      Notification[]
+
+  @@map("users")
+}
+
+model Category {
+  id       Int     @id @default(autoincrement())
+  name     String
+  parentId Int?    @map("parent_id")
+
+  parent      Category?           @relation("SubCategories", fields: [parentId], references: [id])
+  children    Category[]          @relation("SubCategories")
+  products    Product[]
+  submissions ProductSubmission[]
+
+  @@map("categories")
+}
+
+model Product {
+  id          Int      @id @default(autoincrement())
+  name        String
+  barcode     String   @unique
+  brand       String?
+  imageUrl    String?  @map("image_url")
+  ingredients String?
+  categoryId  Int      @map("category_id")
+  isActive    Boolean  @default(true) @map("is_active")
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt      @map("updated_at")
+
+  category           Category          @relation(fields: [categoryId], references: [id])
+  allergens          ProductAllergen[]
+  submissions        ProductSubmission[]
+  scanHistory        ScanHistory[]
+  unsafeAlternatives Alternative[]     @relation("UnsafeProduct")
+  safeAlternatives   Alternative[]     @relation("SafeProduct")
+
+  @@map("products")
+}
+
+model Allergen {
+  id      Int     @id @default(autoincrement())
+  name    String  @unique
+  slug    String  @unique
+  iconUrl String? @map("icon_url")
+
+  products    ProductAllergen[]
+  users       UserAllergen[]
+  submissions SubmissionAllergen[]
+
+  @@map("allergens")
+}
+
+// level : "traces" | "present" | "fort"
+model ProductAllergen {
+  id         Int    @id @default(autoincrement())
+  productId  Int    @map("product_id")
+  allergenId Int    @map("allergen_id")
+  level      String @default("present")
+
+  product  Product  @relation(fields: [productId],  references: [id], onDelete: Cascade)
+  allergen Allergen @relation(fields: [allergenId], references: [id])
+
+  @@unique([productId, allergenId])
+  @@map("product_allergens")
+}
+
+// severity : "intolerance" | "allergie_severe"
+model UserAllergen {
+  id         Int    @id @default(autoincrement())
+  userId     Int    @map("user_id")
+  allergenId Int    @map("allergen_id")
+  severity   String @default("intolerance")
+
+  user     User     @relation(fields: [userId],     references: [id], onDelete: Cascade)
+  allergen Allergen @relation(fields: [allergenId], references: [id])
+
+  @@unique([userId, allergenId])
+  @@map("user_allergens")
+}
+
+model ScanHistory {
+  id        Int      @id @default(autoincrement())
+  userId    Int      @map("user_id")
+  productId Int      @map("product_id")
+  isSafe    Boolean  @map("is_safe")
+  scannedAt DateTime @default(now()) @map("scanned_at")
+
+  user    User    @relation(fields: [userId],    references: [id], onDelete: Cascade)
+  product Product @relation(fields: [productId], references: [id])
+
+  @@map("scan_history")
+}
+
+model Alternative {
+  id              Int @id @default(autoincrement())
+  unsafeProductId Int @map("unsafe_product_id")
+  safeProductId   Int @map("safe_product_id")
+
+  unsafeProduct Product @relation("UnsafeProduct", fields: [unsafeProductId], references: [id])
+  safeProduct   Product @relation("SafeProduct",   fields: [safeProductId],   references: [id])
+
+  @@unique([unsafeProductId, safeProductId])
+  @@map("alternatives")
+}
+
+// ─────────────────────────────────────────────────────────────
+// status : "pending" | "approved" | "rejected"
+// ─────────────────────────────────────────────────────────────
+model ProductSubmission {
+  id            Int      @id @default(autoincrement())
+  submittedById Int      @map("submitted_by")
+  reviewedById  Int?     @map("reviewed_by")
+  categoryId    Int?     @map("category_id")
+  productId     Int?     @map("product_id")
+
+  status        String   @default("pending")
+
+  barcode       String?
+  name          String?
+  brand         String?
+  ingredients   String?
+  imageUrl      String?  @map("image_url")
+  ocrRawText    String?  @map("ocr_raw_text")
+
+  rejectionReason String? @map("rejection_reason")
+  adminNote       String? @map("admin_note")
+
+  submittedAt   DateTime  @default(now()) @map("submitted_at")
+  reviewedAt    DateTime? @map("reviewed_at")
+
+  submittedBy   User      @relation("SubmittedBy", fields: [submittedById], references: [id])
+  reviewedBy    User?     @relation("ReviewedBy",  fields: [reviewedById],  references: [id])
+  category      Category? @relation(fields: [categoryId], references: [id])
+  product       Product?  @relation(fields: [productId], references: [id])
+  allergens     SubmissionAllergen[]
+  images        SubmissionImage[]
+  notifications Notification[]
+
+  @@map("product_submissions")
+}
+
+model SubmissionImage {
+  id           Int      @id @default(autoincrement())
+  submissionId Int      @map("submission_id")
+  url          String
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  submission ProductSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+
+  @@map("submission_images")
+}
+
+// level : "traces" | "present" | "fort"
+model SubmissionAllergen {
+  id           Int    @id @default(autoincrement())
+  submissionId Int    @map("submission_id")
+  allergenId   Int    @map("allergen_id")
+  level        String @default("present")
+
+  submission ProductSubmission @relation(fields: [submissionId], references: [id], onDelete: Cascade)
+  allergen   Allergen          @relation(fields: [allergenId],   references: [id])
+
+  @@unique([submissionId, allergenId])
+  @@map("submission_allergens")
+}
+
+// type : "submission_approved" | "submission_rejected" | "info"
+model Notification {
+  id           Int      @id @default(autoincrement())
+  userId       Int      @map("user_id")
+  submissionId Int?     @map("submission_id")
+  type         String
+  title        String
+  message      String
+  isRead       Boolean  @default(false) @map("is_read")
+  createdAt    DateTime @default(now()) @map("created_at")
+
+  user       User               @relation(fields: [userId],       references: [id], onDelete: Cascade)
+  submission ProductSubmission? @relation(fields: [submissionId], references: [id])
+
+  @@map("notifications")
+}
